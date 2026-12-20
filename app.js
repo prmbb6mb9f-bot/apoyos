@@ -4,7 +4,7 @@
 
 (function () {
   const KEY = 'registro-apoyos-v1';
-  const APP_VERSION = '1.1.0';
+  const APP_VERSION = '1.2.0';
 
   // ---------- Opciones de la pregunta (texto exacto) ----------
   const OPCIONES = [
@@ -57,13 +57,56 @@
   const diasEntre = (a, b) => Math.round((parse(b) - parse(a)) / 86400000);
   const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
+  // ---------- Calendario escolar oficial (Granada, curso 2026-2027, Ed. Primaria) ----------
+  // Fuente: Calendario Escolar Provincial 2026-2027, Delegación Territorial de Granada.
+  const CALENDARIO = {
+    id: 'granada-2026-27',
+    inicio: '2027-01-07',          // la app cuenta apoyos desde el 2.º trimestre
+    fin: '2027-06-22',             // fin de días lectivos en Primaria
+    trimestres: [
+      { name: '1.er trimestre', from: '2026-09-10', to: '2026-12-22' },  // 70 días lectivos
+      { name: '2.º trimestre', from: '2027-01-07', to: '2027-03-19' },   // 50 días lectivos
+      { name: '3.er trimestre', from: '2027-03-29', to: '2027-06-22' }   // 61 días lectivos
+    ],
+    noLectivos: [
+      { id: 'of-1012', from: '2026-10-12', to: '', label: 'Fiesta Nacional de España' },
+      { id: 'of-1102', from: '2026-11-02', to: '', label: 'Todos los Santos (pasa al lunes 2)' },
+      { id: 'of-1207', from: '2026-12-07', to: '', label: 'Día de la Constitución (pasa al lunes 7)' },
+      { id: 'of-1208', from: '2026-12-08', to: '', label: 'Inmaculada Concepción' },
+      { id: 'of-navidad', from: '2026-12-23', to: '2027-01-06', label: 'Vacaciones de Navidad' },
+      { id: 'of-0226', from: '2027-02-26', to: '', label: 'Día de la Comunidad Educativa' },
+      { id: 'of-0301', from: '2027-03-01', to: '', label: 'Día de Andalucía (pasa al lunes 1)' },
+      { id: 'of-ssanta', from: '2027-03-22', to: '2027-03-28', label: 'Vacaciones de Semana Santa' },
+      { id: 'of-0528', from: '2027-05-28', to: '', label: 'Día no lectivo provincial' }
+    ]
+  };
+
+  // Aplica el calendario oficial a una app ya instalada, sin borrar nada de lo que hayas puesto tú
+  function aplicarCalendario(st) {
+    if (st.calendario === CALENDARIO.id) return false;
+    if (!st.startDate || st.startDate < CALENDARIO.inicio) st.startDate = CALENDARIO.inicio;
+    if (!st.endDate || st.endDate === '2027-06-30') st.endDate = CALENDARIO.fin;
+    CALENDARIO.trimestres.forEach((t, i) => {
+      const actual = st.trimesters[i];
+      if (i === 1) actual.from = t.from;          // el 2.º trimestre empieza el 7 de enero
+      if (!actual.from) actual.from = t.from;
+      if (!actual.to) actual.to = t.to;
+    });
+    CALENDARIO.noLectivos.forEach(r => {
+      const ya = st.noClass.some(x => x.id === r.id || (x.from === r.from && (x.to || '') === (r.to || '')));
+      if (!ya) st.noClass.push(Object.assign({}, r));
+    });
+    st.calendario = CALENDARIO.id;
+    return true;
+  }
+
   // ---------- Estado ----------
   function defaultState() {
     return {
       version: 1,
       createdAt: today(),
-      startDate: '2027-01-01',
-      endDate: '2027-06-30',
+      startDate: '2027-01-07',
+      endDate: '2027-06-22',
       schedule: [
         { id: 's1', weekday: 1, start: '09:00', end: '09:45', group: '1º EP', usual: 'Lectura individual' },
         { id: 's2', weekday: 2, start: '09:00', end: '09:45', group: '1º EP', usual: 'Lectura individual' },
@@ -71,12 +114,9 @@
         { id: 's4', weekday: 5, start: '09:45', end: '10:30', group: 'Infantil 5 años', usual: 'Lectura individual' },
         { id: 's5', weekday: 5, start: '10:30', end: '11:30', group: '4º EP', usual: 'Conceptos básicos de Lengua y cálculo' }
       ],
-      trimesters: [
-        { name: '1.er trimestre', from: '', to: '' },
-        { name: '2.º trimestre', from: '', to: '' },
-        { name: '3.er trimestre', from: '', to: '' }
-      ],
-      noClass: [],
+      trimesters: CALENDARIO.trimestres.map(t => Object.assign({}, t)),
+      noClass: CALENDARIO.noLectivos.map(r => Object.assign({}, r)),
+      calendario: CALENDARIO.id,
       noSupport: [],
       records: {},
       lastBackup: null,
@@ -88,6 +128,7 @@
   function normalize(s) {
     const d = defaultState();
     const out = Object.assign(d, s || {});
+    if (s && !s.calendario) delete out.calendario; // datos antiguos: falta cargar el calendario
     if (!Array.isArray(out.schedule)) out.schedule = d.schedule;
     if (!Array.isArray(out.trimesters) || out.trimesters.length !== 3) out.trimesters = defaultState().trimesters;
     if (!Array.isArray(out.noClass)) out.noClass = [];
@@ -104,6 +145,7 @@
     catch (e) { alert('No se ha podido guardar en el móvil: ' + e.message); return false; }
   }
   if (!localStorage.getItem(KEY)) save();
+  else if (aplicarCalendario(state)) { save(); setTimeout(() => toast('📅 Calendario escolar 2026-27 cargado'), 400); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   // ---------- Lógica del calendario ----------
@@ -1185,6 +1227,7 @@
         const n = Object.keys(data.records).length;
         if (!confirm(`Esta copia tiene ${n} registro${n === 1 ? '' : 's'}.\n\nSe sustituirán TODOS los datos actuales de la app. ¿Continuar?`)) return;
         state = normalize(data);
+        aplicarCalendario(state);
         save(); ui.res.tri = null; render();
         toast('✓ Copia restaurada');
       } catch (e) {

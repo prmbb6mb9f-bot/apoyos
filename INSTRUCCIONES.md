@@ -88,11 +88,15 @@ Usa el Mac, con Safari o Chrome. Las pantallas de GitHub están en inglés; te i
 
 ## Parte 3. Primeros pasos dentro de la app (pestaña Ajustes)
 
-1. **Trimestres**: escribe la fecha de inicio y de fin de cada trimestre.
-2. **Días sin clase**: añade los festivos y vacaciones (para un intervalo, rellena también «Último día»).
-3. **Días sin apoyos**: los días con clase pero sin apoyos (por ejemplo, final de trimestre).
-4. **Periodo de registro**: viene puesto «desde el 1 de enero de 2027». Si las clases empiezan más tarde, cámbialo o marca esos días como vacaciones, para que no salgan como pendientes.
-5. **Horario**: ya viene cargado. Toca una sesión para cambiarla, o «Añadir sesión». Una sesión nueva empieza a contar desde el día en que la añades.
+La app ya trae cargado el **calendario escolar oficial de Granada 2026-2027 para Primaria**:
+- Trimestres: 1.º del 10/09/2026 al 22/12/2026 · 2.º del 07/01/2027 al 19/03/2027 · 3.º del 29/03/2027 al 22/06/2027.
+- Festivos y vacaciones: 12 oct, 2 nov, 7 y 8 dic, Navidad (23 dic – 6 ene), 26 feb (Día de la Comunidad Educativa), 1 mar (Día de Andalucía), Semana Santa (22 – 28 mar) y 28 may (día no lectivo provincial).
+- Los apoyos se cuentan desde el **7 de enero de 2027** hasta el **22 de junio de 2027**.
+
+Solo te queda revisar:
+1. **Fiestas locales de Algarinejo**: no vienen en el calendario provincial. Añádelas en «Días sin clase».
+2. **Días sin apoyos**: los días con clase pero sin apoyos (por ejemplo, final de trimestre).
+3. **Horario**: ya viene cargado. Toca una sesión para cambiarla, o «Añadir sesión». Una sesión nueva empieza a contar desde el día en que la añades.
 
 ## Uso diario
 
@@ -118,9 +122,14 @@ El PDF incluye: tabla resumen de todos los grupos (programadas, realizadas, sust
 - Si cambias de móvil: instala la app en el nuevo y usa **Ajustes → Restaurar una copia**.
 - **No borres los datos de Safari** («Borrar historial y datos de sitios web») sin haber hecho antes una copia.
 
-## Si algún día cambio la app
+## Cómo actualizar la app cuando haya cambios
 
-Sube los archivos nuevos al mismo repositorio (**https://github.com/TU-USUARIO/apoyos/upload/main**, o Add file → Upload files) y, dentro de `sw.js`, sube el número de `apoyos-v2` (por ejemplo, a `apoyos-v3`). La próxima vez que abras la app con internet se actualizará sola (a veces hace falta abrirla dos veces).
+1. En el ordenador, entra en tu repositorio `apoyos` en GitHub y pulsa **Add file → Upload files** (arriba, a la derecha de la lista de archivos).
+2. Arrastra los archivos que hayan cambiado y pulsa **Commit changes**. Si sustituyes un archivo, el nuevo reemplaza al antiguo.
+3. Espera 2 minutos. En el iPhone, abre la app **con internet**, ciérrala del todo y vuelve a abrirla. A veces hace falta repetirlo una vez más.
+4. En Ajustes, abajo del todo, comprueba el número de versión.
+
+Tus registros **no se borran** al actualizar.
 
 ## Notificaciones
 

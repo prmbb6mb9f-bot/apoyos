@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el móvil para que funcione sin conexión.
 // Si cambias algún archivo de la app, sube el número de versión.
-const CACHE = 'apoyos-v2';
+const CACHE = 'apoyos-v3';
 const ARCHIVOS = [
   './', './index.html', './styles.css', './app.js', './manifest.json',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png'
