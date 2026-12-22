@@ -4,7 +4,7 @@
 
 (function () {
   const KEY = 'registro-apoyos-v1';
-  const APP_VERSION = '2.3.0';
+  const APP_VERSION = '2.3.1';
 
   // ---------- Opciones de la pregunta (texto exacto) ----------
   const OPCIONES = [

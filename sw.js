@@ -1,6 +1,6 @@
 // Service worker: guarda la app en el móvil para que funcione sin conexión.
 // Si cambias algún archivo de la app, sube el número de versión.
-const CACHE = 'apoyos-v7';
+const CACHE = 'apoyos-v8';
 // Los programas que leen fotos y PDF pesan mucho: se guardan aparte, solo si se usan
 const CACHE_LECTOR = 'apoyos-lector-1';
 const ARCHIVOS = [
