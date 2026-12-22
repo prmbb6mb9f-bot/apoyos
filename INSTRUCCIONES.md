@@ -32,9 +32,9 @@ Usa el Mac, con Safari o Chrome. Las pantallas de GitHub están en inglés; te i
 ### Paso 3. Sube los archivos de la app
 - En la página que aparece, busca la frase «…or create a new file or **uploading an existing file**» y pulsa en **uploading an existing file**.
   (También puedes ir directamente a: **https://github.com/TU-USUARIO/apoyos/upload/main**)
-- Abre el **Finder** y entra en: **Escritorio → VÍDEOS EDUCATIVOS → registro-apoyos**.
-- Selecciona **todo** lo que hay dentro (pulsa ⌘ + A). Son estos 7 elementos:
-  `index.html`, `app.js`, `styles.css`, `manifest.json`, `sw.js`, `INSTRUCCIONES.md` y la carpeta `icons`.
+- Abre el **Finder** y entra en: **Escritorio → CREACIONES CLAUDE → registro-apoyos**.
+- Selecciona **todo** lo que hay dentro (pulsa ⌘ + A). Son estos 9 elementos:
+  `index.html`, `app.js`, `lector.js`, `styles.css`, `manifest.json`, `sw.js`, `INSTRUCCIONES.md` y las carpetas `icons` y `lector`.
 - Arrástralos con el ratón hasta el recuadro de la web que dice **Drag files here to add them to your repository**.
 - Espera a que aparezca la lista de archivos debajo del recuadro. Comprueba que aparecen también los 4 iconos con la palabra `icons/` delante.
   - Si la carpeta `icons` no se ha subido, arrastra **solo la carpeta `icons`** otra vez al mismo recuadro.
@@ -86,17 +86,46 @@ Usa el Mac, con Safari o Chrome. Las pantallas de GitHub están en inglés; te i
 - **No aparece el icono del libro sino una captura de la página**: borra el icono, recarga la página en Safari y vuelve a hacer el Paso 6.
 - **Te has equivocado al subir algún archivo**: en el repositorio, pulsa **Add file → Upload files** y vuelve a arrastrar los archivos. Se sustituyen solos.
 
-## Parte 3. Primeros pasos dentro de la app (pestaña Ajustes)
+## Parte 3. Configurarla (la primera vez)
 
-La app ya trae cargado el **calendario escolar oficial de Granada 2026-2027 para Primaria**:
-- Trimestres: 1.º del 10/09/2026 al 22/12/2026 · 2.º del 07/01/2027 al 19/03/2027 · 3.º del 29/03/2027 al 22/06/2027.
-- Festivos y vacaciones: 12 oct, 2 nov, 7 y 8 dic, Navidad (23 dic – 6 ene), 26 feb (Día de la Comunidad Educativa), 1 mar (Día de Andalucía), Semana Santa (22 – 28 mar) y 28 may (día no lectivo provincial).
-- Los apoyos se cuentan desde el **7 de enero de 2027** hasta el **22 de junio de 2027**.
+Al abrir la app por primera vez aparecen 3 pasos:
 
-Solo te queda revisar:
-1. **Fiestas locales de Algarinejo**: no vienen en el calendario provincial. Añádelas en «Días sin clase».
-2. **Días sin apoyos**: los días con clase pero sin apoyos (por ejemplo, final de trimestre).
-3. **Horario**: ya viene cargado. Toca una sesión para cambiarla, o «Añadir sesión». Una sesión nueva empieza a contar desde el día en que la añades.
+1. **Curso y centro.** Elige el curso escolar. El centro y tu nombre son opcionales: solo salen en la cabecera del informe.
+2. **Tu horario de apoyos.** Elige cómo ponerlo:
+   - **Con una foto o imagen:** haz una foto al horario o elige una de tu galería.
+   - **Con un archivo:** PDF, Word (.docx) o Excel (.xlsx).
+   - **A mano:** pon los días, la hora, el grupo y lo que trabajas habitualmente. Si das el mismo apoyo varios días a la misma hora, marca todos los días a la vez.
+3. **Calendario del curso.** Escribe los trimestres, el día desde el que cuentas los apoyos y los festivos. En el curso 2026-2027, quien trabaje en la provincia de Granada puede cargarlo con un botón (calendario oficial de Primaria). Las fiestas locales hay que añadirlas a mano.
+
+En cada apoyo puedes poner también las **iniciales del alumnado** que atiendes normalmente y **lo que se trabaja en la sesión**. Al registrar «Sí, como siempre», ambos datos salen ya escritos y puedes cambiarlos solo para ese día. Escribe siempre iniciales, nunca nombres completos.
+
+Todo se puede cambiar después en **Ajustes**.
+
+Si ya usabas la app en otro móvil, pulsa **Ya la usaba: restaurar una copia**.
+
+### Consejos para leer el horario de una foto o un archivo
+
+- El horario debe ser una tabla con los **días arriba** (lunes a viernes) y las **horas a la izquierda**.
+- La app marca sola las casillas que ponen **apoyo** o **refuerzo**. Después te enseña todo lo que ha encontrado: marca o desmarca, corrige el grupo o la hora y pulsa **Añadir los marcados**.
+- Haz la foto de frente, con buena luz y con la tabla entera. Un horario escrito a mano puede no leerse bien: en ese caso, ponlo a mano.
+- El horario se lee en el propio móvil y no se envía a ningún sitio. La primera foto o el primer PDF necesitan internet y tardan un poco más, porque se carga el lector.
+
+## Cada curso escolar: cambiar el horario
+
+1. Haz una **copia de seguridad** (Ajustes → Hacer copia de seguridad).
+2. Entra en **Ajustes → Curso escolar → Empezar un curso nuevo**. Cuando el curso termina, la app también te lo ofrece en la pantalla Hoy.
+3. Pon el horario nuevo. Puedes empezar de cero o pulsar **Copiar el horario** del curso anterior y cambiar solo lo distinto.
+4. Escribe el calendario del curso nuevo.
+
+El curso anterior **no se borra**: en **Ajustes → Curso escolar → Ver el curso…** puedes consultarlo y sacar sus informes. Si te arrepientes a mitad de la configuración, pulsa **Cancelar y volver al curso…**.
+
+Si el horario cambia **a mitad de curso**, no hace falta un curso nuevo: en Ajustes, quita la sesión antigua y añade la nueva. Lo ya registrado se conserva.
+
+## Compartirla con otros docentes
+
+- En **Ajustes → Compartir la app → Enviar el enlace de la app**, elige WhatsApp, correo, etc.
+- Quien lo recibe ve en la primera pantalla cómo instalarla en su móvil y cómo configurarla.
+- Cada persona tiene sus datos solo en su móvil. Nadie ve los de los demás.
 
 ## Uso diario
 
@@ -107,11 +136,12 @@ Solo te queda revisar:
 - **No hace falta guardar antes de salir.** Todo lo que guardas queda en el móvil al instante. Si cierras la app, la bloqueas o cambias de app con un apoyo a medio rellenar, se guarda solo. Si te faltaba algo obligatorio (por ejemplo, qué actividad se hizo), la próxima vez que la abras te aparecerá tal como lo dejaste para que lo termines.
 - Si cierras un formulario con la ✕ después de cambiar algo, la app te pregunta si quieres guardar.
 
-## Informe del trimestre en PDF
+## Informe en PDF
 
-1. Pestaña **Resumen** → elige el trimestre (y un grupo, si solo quieres ese; con «Todos» salen todos).
-2. Pulsa **📄 Informe completo del trimestre**: verás el informe en pantalla.
-3. Pulsa **Exportar en PDF**. El iPhone abre el menú de compartir: elige **Guardar en Archivos**, **Mail**, **AirDrop** o **Imprimir**.
+1. Pestaña **Resumen** → elige un grupo si solo quieres ese; con «Todos» salen todos.
+2. Pulsa **📄 Informe en PDF**.
+3. Elige el **periodo**: un trimestre, todo el curso o **Elegir fechas**, y pon las fechas **Desde** y **Hasta**. El informe cambia al momento.
+4. Pulsa **Exportar en PDF**. El móvil abre el menú de compartir: elige **Guardar en Archivos**, **Mail**, **AirDrop** o **Imprimir**.
 
 El PDF incluye: tabla resumen de todos los grupos (programadas, realizadas, sustituciones, faltas, otras actividades, sin registrar), el porcentaje de sesiones realizadas, los días sin clase o sin apoyos del periodo y, para cada grupo en su propia página, el horario, todas las sesiones una a una con su resultado y detalle, y la lista de contenidos trabajados. El nombre del centro (y el tuyo, si quieres) se cambia en **Ajustes → Datos para el informe**.
 
@@ -130,6 +160,8 @@ El PDF incluye: tabla resumen de todos los grupos (programadas, realizadas, sust
 4. En Ajustes, abajo del todo, comprueba el número de versión.
 
 Tus registros **no se borran** al actualizar.
+
+**Si cambia el icono:** el iPhone mantiene el antiguo en las apps ya instaladas. Para ver el nuevo hay que borrar la app y volver a añadirla, y **al borrarla se pierden sus datos**. Haz antes una copia de seguridad y restáurala después. Si no te importa el icono, no hace falta.
 
 ## Notificaciones
 

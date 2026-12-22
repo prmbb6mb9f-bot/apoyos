@@ -1,10 +1,10 @@
-/* Registro de apoyos — CEIP Andrés Manjón (Algarinejo)
+/* Registro de apoyos para docentes
    App sin servidor: todos los datos se guardan en este dispositivo (localStorage). */
 'use strict';
 
 (function () {
   const KEY = 'registro-apoyos-v1';
-  const APP_VERSION = '1.2.0';
+  const APP_VERSION = '2.3.0';
 
   // ---------- Opciones de la pregunta (texto exacto) ----------
   const OPCIONES = [
@@ -21,7 +21,8 @@
     4: 'Sustitución', 5: 'Otra actividad', 6: 'Falta'
   };
   const CAMPOS = {
-    1: [{ k: 'contenidos', l: 'Contenidos trabajados' }],
+    1: [{ k: 'alumnos', l: 'Alumnos atendidos (opcional)', ph: 'Iniciales, p. ej.: M. G., A. R.', priv: true },
+        { k: 'contenidos', l: 'Contenidos trabajados' }],
     2: [{ k: 'alumnos', l: 'Alumnos atendidos', req: true, ph: 'Iniciales, p. ej.: M. G., A. R.', priv: true },
         { k: 'contenidos', l: 'Contenidos trabajados (opcional)' }],
     3: [{ k: 'observaciones', l: 'Observaciones (opcional)' }],
@@ -61,6 +62,7 @@
   // Fuente: Calendario Escolar Provincial 2026-2027, Delegación Territorial de Granada.
   const CALENDARIO = {
     id: 'granada-2026-27',
+    curso: '2026-2027',
     inicio: '2027-01-07',          // la app cuenta apoyos desde el 2.º trimestre
     fin: '2027-06-22',             // fin de días lectivos en Primaria
     trimestres: [
@@ -81,7 +83,7 @@
     ]
   };
 
-  // Aplica el calendario oficial a una app ya instalada, sin borrar nada de lo que hayas puesto tú
+  // Solo para datos de versiones anteriores a la 2.0: añade el calendario oficial sin borrar nada
   function aplicarCalendario(st) {
     if (st.calendario === CALENDARIO.id) return false;
     if (!st.startDate || st.startDate < CALENDARIO.inicio) st.startDate = CALENDARIO.inicio;
@@ -100,52 +102,72 @@
     return true;
   }
 
-  // ---------- Estado ----------
-  function defaultState() {
+  // ---------- Curso escolar ----------
+  // «2026-2027». A partir de julio se propone ya el curso siguiente.
+  const cursoDe = date => { const d = parse(date), y = d.getFullYear() - (d.getMonth() >= 6 ? 0 : 1); return `${y}-${y + 1}`; };
+  const cursoSiguiente = c => { const y = Number(c.slice(0, 4)) + 1; return `${y}-${y + 1}`; };
+
+  // Fechas de partida de un curso, para revisarlas en la configuración
+  function fechasIniciales(curso) {
+    const [y1, y2] = curso.split('-');
     return {
-      version: 1,
-      createdAt: today(),
-      startDate: '2027-01-07',
-      endDate: '2027-06-22',
-      schedule: [
-        { id: 's1', weekday: 1, start: '09:00', end: '09:45', group: '1º EP', usual: 'Lectura individual' },
-        { id: 's2', weekday: 2, start: '09:00', end: '09:45', group: '1º EP', usual: 'Lectura individual' },
-        { id: 's3', weekday: 3, start: '09:45', end: '10:30', group: 'Infantil 4 años', usual: 'Asamblea y libro de lectoescritura' },
-        { id: 's4', weekday: 5, start: '09:45', end: '10:30', group: 'Infantil 5 años', usual: 'Lectura individual' },
-        { id: 's5', weekday: 5, start: '10:30', end: '11:30', group: '4º EP', usual: 'Conceptos básicos de Lengua y cálculo' }
-      ],
-      trimesters: CALENDARIO.trimestres.map(t => Object.assign({}, t)),
-      noClass: CALENDARIO.noLectivos.map(r => Object.assign({}, r)),
-      calendario: CALENDARIO.id,
-      noSupport: [],
-      records: {},
-      lastBackup: null,
-      centro: 'CEIP Andrés Manjón (Algarinejo, Granada)',
-      maestra: ''
+      startDate: cursoDe(today()) === curso && today() > `${y1}-09-01` ? today() : `${y1}-09-01`,
+      endDate: `${y2}-06-30`,
+      trimesters: ['1.er trimestre', '2.º trimestre', '3.er trimestre'].map(name => ({ name, from: '', to: '' })),
+      noClass: [], noSupport: [], calendario: null
     };
   }
 
+  // ---------- Estado ----------
+  // Lo que pertenece a cada curso. Los cursos que no están abiertos se guardan en state.archivo
+  const DATOS_CURSO = ['curso', 'startDate', 'endDate', 'schedule', 'trimesters', 'noClass', 'noSupport', 'calendario', 'records', 'centro', 'maestra'];
+
+  function defaultState(curso) {
+    curso = curso || cursoDe(today());
+    return Object.assign({
+      version: 2,
+      createdAt: today(),
+      setup: false,       // pasa a true al terminar la configuración inicial
+      paso: 0,
+      curso,
+      schedule: [],
+      records: {},
+      lastBackup: null,
+      centro: '',
+      maestra: '',
+      archivo: []
+    }, fechasIniciales(curso));
+  }
+
   function normalize(s) {
+    if (!s || typeof s !== 'object') return defaultState();
     const d = defaultState();
-    const out = Object.assign(d, s || {});
-    if (s && !s.calendario) delete out.calendario; // datos antiguos: falta cargar el calendario
-    if (!Array.isArray(out.schedule)) out.schedule = d.schedule;
-    if (!Array.isArray(out.trimesters) || out.trimesters.length !== 3) out.trimesters = defaultState().trimesters;
+    const out = Object.assign({}, d, s);
+    if (!Array.isArray(out.schedule)) out.schedule = [];
+    if (!Array.isArray(out.trimesters) || out.trimesters.length !== 3) out.trimesters = d.trimesters;
     if (!Array.isArray(out.noClass)) out.noClass = [];
     if (!Array.isArray(out.noSupport)) out.noSupport = [];
+    if (!Array.isArray(out.archivo)) out.archivo = [];
     if (!out.records || typeof out.records !== 'object') out.records = {};
+    if (s.setup === undefined) { // datos de una versión anterior: ya estaban configurados
+      out.version = 2;
+      out.setup = true;
+      out.curso = '2026-2027';
+      out.calendario = s.calendario || null;
+      aplicarCalendario(out);
+    }
     return out;
   }
 
-  let state;
-  try { state = normalize(JSON.parse(localStorage.getItem(KEY))); } catch (e) { state = defaultState(); }
+  let state, crudo = null;
+  try { crudo = JSON.parse(localStorage.getItem(KEY)); state = normalize(crudo); } catch (e) { state = defaultState(); }
 
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); return true; }
     catch (e) { alert('No se ha podido guardar en el móvil: ' + e.message); return false; }
   }
   if (!localStorage.getItem(KEY)) save();
-  else if (aplicarCalendario(state)) { save(); setTimeout(() => toast('📅 Calendario escolar 2026-27 cargado'), 400); }
+  else if (crudo && crudo.setup === undefined) { save(); setTimeout(() => toast('✓ App actualizada. Tus datos siguen aquí.'), 400); }
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
   // ---------- Lógica del calendario ----------
@@ -236,6 +258,8 @@
   const $sheet = document.getElementById('sheet');
 
   function render() {
+    document.body.classList.toggle('config', !state.setup);
+    if (!state.setup) { renderConfig(); return; }
     document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === (ui.tab === 'informe' ? 'resumen' : ui.tab)));
     const n = pendientes().length;
     const badge = document.getElementById('badge');
@@ -245,6 +269,10 @@
     else if (ui.tab === 'resumen') renderResumen();
     else if (ui.tab === 'informe') renderInforme();
     else renderAjustes();
+    if (!esUltimoCurso()) {
+      $app.insertAdjacentHTML('afterbegin', `<div class="notice info no-print" style="margin:0 0 14px">📚 Estás viendo el curso <b>${esc(state.curso)}</b>.
+        <br><button class="btn small primary" data-action="verCurso" data-curso="${esc(ultimoCurso())}">Volver al ${esc(ultimoCurso())}</button></div>`);
+    }
   }
 
   function estadoTexto(r) {
@@ -270,7 +298,7 @@
   }
 
   function avisoBackup() {
-    const hay = recordsList().length > 0;
+    const hay = recordsList().length > 0 || state.archivo.length > 0;
     if (!hay) return '';
     const ref = state.lastBackup ? state.lastBackup.slice(0, 10) : state.createdAt;
     const dias = diasEntre(ref, today());
@@ -301,6 +329,10 @@
       </button>
     </header>`;
     h += avisoBackup();
+    if (t > state.endDate && esUltimoCurso()) {
+      h += `<div class="notice info">🎒 <b>El curso ${esc(state.curso)} ha terminado.</b> Cuando tengas tu nuevo horario, prepara el curso siguiente. Lo de este curso se conserva.
+        <button class="btn small primary" data-action="nuevoCurso">Preparar el curso nuevo</button></div>`;
+    }
 
     h += `<h2>${d === t ? 'Apoyos de hoy' : 'Apoyos del día'}</h2>`;
     if (!items.length) {
@@ -435,6 +467,8 @@
     if (res.falta.length) L.push('Fechas de falta: ' + listaFechas(res.falta));
     if (res.act.length) L.push('Otras actividades: ' + listaFechas(res.act, i => i.r.actividad ? ` (${i.r.actividad})` : ''));
     if (res.sin.length) L.push('Sin registrar: ' + listaFechas(res.sin));
+    const alum = [...new Set(res.ok.filter(i => i.r.option === 1 && i.r.alumnos).map(i => i.r.alumnos.trim()))];
+    if (alum.length) L.push('Alumnado atendido: ' + alum.join(' / '));
     const cont = Object.keys(res.contenidos);
     if (cont.length) L.push('Contenidos trabajados: ' + cont.map(c => res.contenidos[c] > 1 ? `${c} (${res.contenidos[c]} sesiones)` : c).join('; '));
     return L.join('\n');
@@ -460,7 +494,7 @@
       $app.innerHTML = h; ui._resGrupos = []; ui._resRango = rango; return;
     }
     h += `<p class="muted small-text">Del ${fechaNum(ini)} al ${fechaNum(fin)}.</p>
-      <div class="btn-row" style="margin-bottom:16px"><button class="btn full primary" data-action="informe">📄 Informe completo ${ui.res.tri === 'curso' ? 'del curso' : 'del trimestre'}</button></div>`;
+      <div class="btn-row" style="margin-bottom:16px"><button class="btn full primary" data-action="informe">📄 Informe en PDF (eliges las fechas)</button></div>`;
     gs.forEach((g, idx) => {
       const r = resumenGrupo(g, rango);
       h += `<div class="sum-card">
@@ -515,8 +549,29 @@
     return p.join(' · ');
   }
 
+  // Periodo del informe: un trimestre, todo el curso o las fechas que se elijan
+  function abrirInforme() {
+    const tri = rangoTrimestre(ui.res.tri) ? String(ui.res.tri || 'curso') : 'curso';
+    const r = rangoTrimestre(tri);
+    ui.inf = { tri, from: r.from, to: r.to };
+    ui.tab = 'informe'; render(); window.scrollTo(0, 0);
+  }
+
+  function rangoInforme() {
+    const { tri, from, to } = ui.inf;
+    return tri === 'fechas' ? { from, to, name: 'Fechas elegidas', archivo: `${from}-a-${to}` } : rangoTrimestre(tri);
+  }
+
+  function errorPeriodo() {
+    const { from, to } = ui.inf;
+    if (!validISO(from) || !validISO(to)) return 'Elige las dos fechas del periodo.';
+    if (to < from) return 'La fecha «Hasta» debe ser igual o posterior a «Desde».';
+    if (to < state.startDate || from > state.endDate) return `En estas fechas no hay apoyos: el registro va del ${fechaNum(state.startDate)} al ${fechaNum(state.endDate)}.`;
+    return '';
+  }
+
   function datosInforme() {
-    const rango = rangoTrimestre(ui.res.tri) || rangoTrimestre('curso');
+    const rango = rangoInforme();
     const gs = ui.res.group ? [ui.res.group] : grupos();
     return { rango, modelo: modeloInforme(rango, gs) };
   }
@@ -528,11 +583,11 @@
     const b = rango.to < state.endDate ? rango.to : state.endDate;
     const m = {
       titulo: 'Informe de seguimiento de apoyos', nombre: rango.name,
-      periodo: `${rango.name} · Curso 2026-2027 · Del ${fechaNum(a)} al ${fechaNum(b)}`,
+      periodo: `${rango.name} · Curso ${state.curso} · Del ${fechaNum(a)} al ${fechaNum(b)}`,
       meta: [], cabResumen: [], resumen: [], total: null, porcentaje: '', dias: [], grupos: []
     };
     if (state.centro) m.meta.push(state.centro);
-    if (state.maestra) m.meta.push('Maestra: ' + state.maestra);
+    if (state.maestra) m.meta.push('Docente: ' + state.maestra);
     m.meta.push('Informe generado el ' + fechaNum(today()) + '.');
     if (!lista.length) return m;
 
@@ -793,20 +848,53 @@
   }
 
   function nombreInforme(rango, ext) {
-    return 'informe-apoyos-' + rango.name.normalize('NFD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() + '.' + ext;
+    return 'informe-apoyos-' + state.curso + '-' + (rango.archivo || rango.name).normalize('NFD').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() + '.' + ext;
   }
 
   function renderInforme() {
-    const { modelo } = datosInforme();
+    const f = ui.inf;
     $app.innerHTML = `<style>${INFORME_CSS}</style><div class="no-print">
         <button class="btn" data-action="volverResumen">‹ Volver al resumen</button>
-        <div class="btn-row">
-          <button class="btn big primary" data-action="pdf">📄 Exportar en PDF</button>
-          <button class="btn full" data-action="imprimir">🖨️ Imprimir</button>
+        <h2>¿De qué periodo quieres el informe?</h2>
+        <div class="set-block">
+          <select id="inf-tri" data-bind="inf.tri" aria-label="Periodo del informe">${opcionesTrimestre(f.tri, true)}
+            <option value="fechas" ${f.tri === 'fechas' ? 'selected' : ''}>Elegir fechas</option></select>
+          <div class="two" style="margin-top:12px"><div><label for="inf-from">Desde</label><input type="date" id="inf-from" value="${f.from}" data-bind="inf.from"></div>
+          <div><label for="inf-to">Hasta</label><input type="date" id="inf-to" value="${f.to}" data-bind="inf.to"></div></div>
+          <p class="err" id="inf-err" hidden></p>
         </div>
-        <p class="hint">Al exportar, el iPhone te deja guardar el PDF en «Archivos», enviarlo por correo o imprimirlo. Cada grupo empieza en una página nueva.</p>
+        <div class="btn-row">
+          <button class="btn big primary" id="inf-pdf" data-action="pdf">📄 Exportar en PDF</button>
+          <button class="btn full" id="inf-imp" data-action="imprimir">🖨️ Imprimir</button>
+        </div>
+        <p class="hint">Al exportar, el móvil te deja guardar el PDF, enviarlo por correo o imprimirlo. Cada grupo empieza en una página nueva.</p>
       </div>
-      <div class="inf" style="margin-top:14px">${informeHTML(modelo).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>')}</div>`;
+      <div class="inf" id="inf-cuerpo" style="margin-top:14px"></div>`;
+    pintarInforme();
+  }
+
+  // Solo se cambia el contenido del informe, para no cerrar el selector de fecha del móvil
+  function pintarInforme() {
+    const err = errorPeriodo(), e = document.getElementById('inf-err'), c = document.getElementById('inf-cuerpo');
+    e.textContent = err; e.hidden = !err;
+    document.getElementById('inf-pdf').disabled = document.getElementById('inf-imp').disabled = !!err;
+    c.hidden = !!err;
+    c.innerHTML = err ? '' : informeHTML(datosInforme().modelo).replace(/<table>/g, '<div class="tw"><table>').replace(/<\/table>/g, '</table></div>');
+  }
+
+  function cambiarPeriodo(campo, valor) {
+    const f = ui.inf;
+    f[campo] = valor;
+    if (campo === 'tri') {
+      const r = rangoTrimestre(valor);
+      if (valor !== 'fechas' && r) { f.from = r.from; f.to = r.to; }
+      document.getElementById('inf-from').value = f.from;
+      document.getElementById('inf-to').value = f.to;
+    } else {
+      f.tri = 'fechas';
+      document.getElementById('inf-tri').value = 'fechas';
+    }
+    pintarInforme();
   }
 
   // ---------- Ajustes ----------
@@ -819,21 +907,22 @@
       .sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
     const lb = state.lastBackup;
     let h = `<h1>Ajustes</h1>
-      <h2>🗓️ Horario de apoyos</h2>
-      <div class="list">${activas.map(s => `
-        <button class="row" data-action="editSesion" data-id="${esc(s.id)}">
-          <span class="grow"><div class="t1">${cap(DIAS[s.weekday])} · ${hora(s.start)}–${hora(s.end)} · ${esc(s.group)}</div>
-          <div class="t2">${esc(s.usual || '—')}${s.desde ? ' · desde ' + fechaNum(s.desde) : ''}${s.hasta ? ' · hasta ' + fechaNum(s.hasta) : ''}</div></span>
-          <span class="muted">›</span>
-        </button>`).join('') || '<p class="empty">No hay sesiones.</p>'}</div>
-      <div class="btn-row"><button class="btn full" data-action="editSesion" data-id="">＋ Añadir sesión</button></div>
-
-      <h2>📚 Trimestres (curso 2026-2027)</h2>
-      <div class="set-block">${state.trimesters.map((t, i) => `
-        <div class="tri"><b>${esc(t.name)}</b>
-          <div class="two"><div><label>Empieza</label><input type="date" value="${t.from}" data-bind="tri.${i}.from"></div>
-          <div><label>Termina</label><input type="date" value="${t.to}" data-bind="tri.${i}.to"></div></div></div>`).join('')}
+      <h2>🎒 Curso escolar</h2>
+      <div class="set-block">
+        <p style="margin:0">Curso abierto: <b>${esc(state.curso)}</b></p>
+        ${esUltimoCurso() ? `<p class="hint">Cuando cambie tu horario el curso que viene, empieza un curso nuevo. Lo anotado en este se conserva.</p>
+        <div class="btn-row"><button class="btn full primary" data-action="nuevoCurso">Empezar un curso nuevo</button></div>` : ''}
+        ${state.archivo.length ? `<p class="hint" style="margin-top:14px">Otros cursos guardados:</p>
+        <div class="btn-row" style="margin-top:6px">${cursosGuardados().map(c => `<button class="btn full" data-action="verCurso" data-curso="${esc(c)}">📚 Ver el curso ${esc(c)}</button>`).join('')}</div>` : ''}
       </div>
+
+      <h2>🗓️ Horario de apoyos</h2>
+      ${listaSesiones(activas)}
+      <h3 style="margin:16px 0 8px">Añadir apoyos</h3>
+      ${opcionesHorario()}
+
+      <h2>📚 Trimestres (curso ${esc(state.curso)})</h2>
+      <div class="set-block">${trimestresHTML()}</div>
 
       <h2>📍 Periodo de registro</h2>
       <div class="set-block">
@@ -854,14 +943,14 @@
       <div class="set-block">
         <label class="f" style="margin-top:0" for="a-centro">Centro</label>
         <input type="text" id="a-centro" value="${esc(state.centro)}" data-bind="centro">
-        <label class="f" for="a-maestra">Maestra (opcional)</label>
-        <input type="text" id="a-maestra" value="${esc(state.maestra)}" data-bind="maestra" placeholder="Tu nombre, si quieres que aparezca">
+        <label class="f" for="a-maestra">Tu nombre (opcional)</label>
+        <input type="text" id="a-maestra" value="${esc(state.maestra)}" data-bind="maestra" placeholder="Si quieres que aparezca en el informe">
       </div>
 
       <h2>💾 Copia de seguridad</h2>
       <div class="set-block">
         <p style="margin-top:0">${lb ? `Última copia: <b>${fechaNum(lb.slice(0, 10))}</b>` : '<b>Aún no has hecho ninguna copia.</b>'}</p>
-        <p class="hint">La copia es un archivo .json. Guárdalo en «Archivos», iCloud Drive o envíatelo por correo. Con él puedes recuperar todo en otro móvil.</p>
+        <p class="hint">La copia es un archivo .json. Guárdalo en «Archivos», en la nube o envíatelo por correo. Incluye todos tus cursos y sirve para recuperarlo todo en otro móvil.</p>
         <div class="btn-row">
           <button class="btn full primary" data-action="backup">Hacer copia de seguridad</button>
           <button class="btn full" data-action="restore">Restaurar una copia</button>
@@ -874,14 +963,354 @@
         <button class="btn full" data-action="tab" data-tab="resumen">Texto de resumen por grupo</button>
       </div>
 
+      <h2>🤝 Compartir la app</h2>
+      <div class="set-block">
+        <p class="hint" style="margin-top:0">Envía la app a otros docentes. Reciben la app vacía, para poner su propio horario: tus registros no se envían.</p>
+        <div class="btn-row"><button class="btn full" data-action="compartirApp">Enviar el enlace de la app</button></div>
+      </div>
+
       <h2>ℹ️ Información</h2>
       <div class="set-block small-text">
         <p style="margin-top:0">🔒 <b>Protección de datos:</b> escribe a los alumnos solo con iniciales. Los datos se guardan únicamente en este móvil; la app no envía nada a ningún sitio.</p>
-        <p>🔔 <b>Notificaciones:</b> no se incluyen porque en iPhone no funcionan de forma fiable en una app sin servidor. El contador de pendientes te avisa al abrirla.</p>
+        <p>🔔 <b>Notificaciones:</b> no se incluyen porque no funcionan de forma fiable en una app sin servidor. El contador de pendientes te avisa al abrirla.</p>
         <p style="margin-bottom:0" class="muted">Registro de apoyos · versión ${APP_VERSION}</p>
       </div>
       <div class="btn-row"><button class="btn full danger" data-action="borrarTodo">Borrar todos los datos</button></div>`;
     $app.innerHTML = h;
+  }
+
+  function listaSesiones(lista) {
+    if (!lista.length) return '<p class="empty">Aún no has añadido ningún apoyo.</p>';
+    return `<div class="list">${lista.map(s => `
+        <button class="row" data-action="editSesion" data-id="${esc(s.id)}">
+          <span class="grow"><div class="t1">${cap(DIAS[s.weekday])} · ${hora(s.start)}–${hora(s.end)} · ${esc(s.group)}</div>
+          <div class="t2">${esc([s.alumnos, s.usual].filter(Boolean).join(' · ') || 'Toca para añadir alumnado y contenidos')}${s.desde ? ' · desde ' + fechaNum(s.desde) : ''}${s.hasta ? ' · hasta ' + fechaNum(s.hasta) : ''}</div></span>
+          <span class="muted">›</span>
+        </button>`).join('')}</div>`;
+  }
+
+  function trimestresHTML() {
+    return state.trimesters.map((t, i) => `
+        <div class="tri"><b>${esc(t.name)}</b>
+          <div class="two"><div><label>Empieza</label><input type="date" value="${t.from}" data-bind="tri.${i}.from"></div>
+          <div><label>Termina</label><input type="date" value="${t.to}" data-bind="tri.${i}.to"></div></div></div>`).join('');
+  }
+
+  // ---------- Leer el horario de una foto o un archivo ----------
+  function opcionesHorario() {
+    const op = (accion, icono, titulo, sub) => `<button class="opcion" data-action="${accion}" data-id=""><span class="oi">${icono}</span>
+      <span><b>${titulo}</b><small>${sub}</small></span></button>`;
+    return `<div class="opciones">
+      ${op('editSesion', '✍️', 'A mano', 'Escribes cada apoyo: día, hora y grupo')}
+      ${op('leerFoto', '📷', 'Con una foto o imagen', 'Haz una foto al horario o elige una que ya tengas')}
+      ${op('leerArchivo', '📄', 'Con un archivo', 'PDF, Word o Excel')}</div>`;
+  }
+
+  function pedirArchivo(accept) {
+    const viejo = document.getElementById('file-horario');
+    if (viejo) viejo.remove();
+    const inp = document.createElement('input');
+    inp.type = 'file'; inp.id = 'file-horario'; inp.accept = accept; inp.hidden = true;
+    inp.addEventListener('change', e => { e.stopPropagation(); if (inp.files[0]) leerHorario(inp.files[0]); });
+    document.body.appendChild(inp);
+    inp.click();
+  }
+
+  function cargarLector() {
+    if (window.Lector) return Promise.resolve();
+    return new Promise((ok, mal) => {
+      const s = document.createElement('script');
+      s.src = 'lector.js'; s.onload = ok; s.onerror = () => { s.remove(); mal(new Error()); };
+      document.head.appendChild(s);
+    });
+  }
+
+  async function leerHorario(file) {
+    const turno = ui.lectura = {};
+    abrirSheet(`${sheetHead('Leyendo tu horario', '')}
+      <div class="leyendo"><div class="giro"></div><p id="progreso">Un momento…</p>
+      <p class="hint">Se lee en tu propio móvil: el horario no se envía a ningún sitio. La primera vez puede tardar más.</p></div>`);
+    try {
+      await cargarLector();
+      const res = await Lector.leer(file, m => { const p = document.getElementById('progreso'); if (p && ui.lectura === turno) p.textContent = m; });
+      if (ui.lectura !== turno) { if (res.imagen) URL.revokeObjectURL(res.imagen); return; }
+      revisarLectura(res);
+    } catch (e) {
+      if (ui.lectura !== turno) return;
+      ui.lectura = null;
+      const msg = e && e.aviso ? e.message : 'No se ha podido leer este archivo. Prueba con otro o ponlo a mano.';
+      abrirSheet(`${sheetHead('No he podido leerlo', '')}
+        <div class="notice">${esc(msg)}</div>
+        <div class="set-block" style="margin-top:12px"><b>Para que la foto salga bien:</b>
+          <ul class="pasos"><li>Pon el horario en una mesa, con buena luz y sin sombras.</li><li>Haz la foto de frente, sin inclinarla.</li><li>Que se vea la tabla entera, con los días y las horas.</li><li>Si lo tienes en el ordenador o en un PDF, el archivo se lee mejor.</li></ul></div>
+        <h2>Prueba otra vez</h2>${opcionesHorario()}`);
+    }
+  }
+
+  function revisarLectura(res) {
+    const lista = res.sesiones.map(s => Object.assign({}, s, Lector.interpretar(s.text)));
+    ui.lectura = { lista, imagen: res.imagen, revisando: true };
+    const n = lista.filter(s => s.apoyo).length;
+    let h = `${sheetHead('Revisa tu horario', '')}
+      <p>He encontrado <b>${lista.length}</b> ${lista.length === 1 ? 'casilla' : 'casillas'}. ${n ? `He marcado ${n === 1 ? 'la que pone' : `las ${n} que ponen`} apoyo o refuerzo.` : ''} <b>Marca solo tus apoyos</b> y corrige lo que esté mal.</p>
+      ${res.imagen ? `<details><summary>Ver la foto</summary><img class="foto-horario" src="${res.imagen}" alt="Foto de tu horario"></details>` : ''}`;
+    [1, 2, 3, 4, 5].forEach(d => {
+      const del = lista.map((s, i) => ({ s, i })).filter(x => x.s.weekday === d);
+      if (!del.length) return;
+      h += `<h2>${cap(DIAS[d])}</h2><div class="list">` + del.map(({ s, i }) => `
+        <div class="leida"><label class="check"><input type="checkbox" id="l-${i}" data-leida="${i}" ${s.apoyo ? 'checked' : ''}>
+          <span><b>${s.start ? `${hora(s.start)}–${hora(s.end)}` : 'Sin hora'}</b> · ${esc(s.text)}</span></label>
+          <div id="lc-${i}" ${s.apoyo ? '' : 'hidden'}>
+            <div class="two"><div><label for="li-${i}">Empieza</label><input type="time" id="li-${i}" value="${s.start}"></div>
+            <div><label for="lf-${i}">Termina</label><input type="time" id="lf-${i}" value="${s.end}"></div></div>
+            <label class="f" for="lg-${i}">Grupo</label><input type="text" id="lg-${i}" value="${esc(s.grupo)}" placeholder="P. ej.: 3º EP">
+            <label class="f" for="la-${i}">Alumnado (opcional)</label><input type="text" id="la-${i}" data-iniciales placeholder="Iniciales, p. ej.: M. G., A. R.">
+            <label class="f" for="lu-${i}">Lo que se trabaja (opcional)</label><input type="text" id="lu-${i}" value="${esc(s.usual)}"></div></div>`).join('') + '</div>';
+    });
+    h += `<p class="err" id="err" hidden></p>
+      <div class="btn-row"><button class="btn big primary" data-action="guardarLectura">Añadir los marcados</button></div>
+      <p class="hint">Si falta algún apoyo, después puedes añadirlo a mano.</p>`;
+    abrirSheet(h);
+  }
+
+  function guardarLectura() {
+    const v = id => document.getElementById(id).value.trim();
+    const nuevas = [];
+    for (let i = 0; i < ui.lectura.lista.length; i++) {
+      if (!document.getElementById('l-' + i).checked) continue;
+      const s = { id: 's' + uid(), weekday: ui.lectura.lista[i].weekday, start: v('li-' + i), end: v('lf-' + i), group: v('lg-' + i), alumnos: v('la-' + i), usual: v('lu-' + i) };
+      const falla = !s.group ? 'Escribe el grupo' : !s.start || !s.end || s.end <= s.start ? 'Revisa las horas' : '';
+      if (falla) {
+        mostrarError(`${falla} del apoyo del ${DIAS[s.weekday]}${s.start ? ' a las ' + hora(s.start) : ''}.`);
+        document.getElementById('lc-' + i).scrollIntoView({ block: 'center', behavior: 'smooth' });
+        document.getElementById(!s.group ? 'lg-' + i : 'li-' + i).focus({ preventScroll: true });
+        return;
+      }
+      if (state.setup && today() > state.startDate) s.desde = today();
+      const ya = state.schedule.some(x => x.weekday === s.weekday && x.start === s.start && x.group === s.group && (!x.hasta || x.hasta >= today()));
+      if (!ya) nuevas.push(s);
+    }
+    if (!ui.lectura.lista.some((s, i) => document.getElementById('l-' + i).checked)) return mostrarError('Marca al menos un apoyo.');
+    state.schedule.push(...nuevas);
+    if (save()) { cerrarSheet(); toast(nuevas.length ? `✓ ${nuevas.length} apoyo${nuevas.length > 1 ? 's' : ''} añadido${nuevas.length > 1 ? 's' : ''}` : 'Esos apoyos ya estaban en tu horario'); render(); }
+  }
+
+  // ---------- Cursos escolares ----------
+  const cursosGuardados = () => state.archivo.map(c => c.curso).sort().reverse();
+  const ultimoCurso = () => [state.curso].concat(cursosGuardados()).sort().pop();
+  const esUltimoCurso = () => state.curso === ultimoCurso();
+
+  function extraerCurso() {
+    const c = {};
+    DATOS_CURSO.forEach(k => { c[k] = state[k]; });
+    return c;
+  }
+
+  function irAlInicio(tab) {
+    ui.tab = tab || 'hoy';
+    ui.viewDate = today();
+    ui.hist = { group: '', tri: 'curso' };
+    ui.res = { tri: null, group: '' };
+    render(); window.scrollTo(0, 0);
+  }
+
+  // Abre otro curso guardado; el que estaba abierto pasa al archivo
+  function verCurso(curso) {
+    const i = state.archivo.findIndex(c => c.curso === curso);
+    if (i < 0) return;
+    const otro = state.archivo[i];
+    state.archivo[i] = extraerCurso();
+    Object.assign(state, otro);
+    if (save()) irAlInicio(esUltimoCurso() ? 'hoy' : 'resumen');
+  }
+
+  function nuevoCurso() {
+    const aviso = today() <= state.endDate ? `El curso ${state.curso} todavía no ha terminado (acaba el ${fechaNum(state.endDate)}).\n\n` : '';
+    if (!confirm(`${aviso}¿Empezar un curso nuevo?\n\nTodo lo del curso ${state.curso} se guarda y podrás consultarlo en Ajustes. Después pondrás tu nuevo horario.`)) return;
+    const viejo = extraerCurso();
+    const sig = cursoSiguiente(state.curso), hoy = cursoDe(today());
+    const nuevo = defaultState(hoy > sig ? hoy : sig);
+    state.archivo.push(viejo);
+    DATOS_CURSO.forEach(k => { state[k] = nuevo[k]; });
+    state.centro = viejo.centro; state.maestra = viejo.maestra;
+    state.anterior = viejo.curso;
+    state.setup = false;
+    if (save()) irAPaso(1);
+  }
+
+  function cancelarNuevoCurso() {
+    if (!confirm(`¿Dejar el curso nuevo para más adelante?\n\nVolverás al curso ${state.anterior} tal como estaba.`)) return;
+    const i = state.archivo.findIndex(c => c.curso === state.anterior);
+    if (i < 0) return;
+    Object.assign(state, state.archivo[i]);
+    state.archivo.splice(i, 1);
+    delete state.anterior;
+    state.setup = true;
+    if (save()) irAlInicio();
+  }
+
+  function cursosDisponibles() {
+    const hoy = cursoDe(today());
+    const out = [state.anterior ? cursoSiguiente(state.anterior) : hoy];
+    const fin = cursoSiguiente(hoy);
+    while (out[out.length - 1] < fin) out.push(cursoSiguiente(out[out.length - 1]));
+    if (!out.includes(state.curso)) out.unshift(state.curso);
+    return out;
+  }
+
+  // ---------- Configuración inicial (y de cada curso nuevo) ----------
+  const instalada = () => navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+  function irAPaso(n) {
+    state.paso = n; save(); render(); window.scrollTo(0, 0);
+  }
+
+  function ayudaInstalar() {
+    if (instalada()) return '';
+    const ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+    const android = /Android/i.test(navigator.userAgent);
+    if (!ios && !android) {
+      return '<div class="notice info" style="text-align:left">📱 <b>Esta app está pensada para el móvil.</b> Abre esta misma dirección en tu teléfono para instalarla.</div>';
+    }
+    const pasos = ios
+      ? ['Abre esta página en <b>Safari</b> (no desde WhatsApp ni otra app).', 'Pulsa el botón <b>Compartir</b> (el cuadrado con la flecha hacia arriba).', 'Elige <b>Añadir a pantalla de inicio</b> y pulsa <b>Añadir</b>.', 'Abre la app desde el <b>icono del libro</b> y configúrala allí.']
+      : ['Abre esta página en <b>Chrome</b>.', 'Pulsa el menú <b>⋮</b> (arriba a la derecha).', 'Elige <b>Añadir a pantalla de inicio</b> o <b>Instalar aplicación</b>.', 'Abre la app desde el <b>icono del libro</b>.'];
+    return `<div class="notice" style="text-align:left">📲 <b>Primero, instala la app en tu móvil:</b>
+      <ol class="pasos">${pasos.map(p => `<li>${p}</li>`).join('')}</ol>
+      ${ui.instalar ? '<button class="btn small primary" data-action="instalar">Instalar ahora</button>' : ''}
+      ${ios ? '<p class="hint">Si la configuras aquí, en el navegador, tendrás que repetirlo en la app instalada.</p>' : ''}</div>`;
+  }
+
+  function renderConfig() {
+    const p = state.paso;
+    if (!p) {
+      const inst = instalada();
+      $app.innerHTML = `<div class="bienvenida"><img src="icons/icon-192.png" alt="">
+        <h1>Registro de apoyos</h1>
+        <p>Anota cada día tus sesiones de apoyo en dos toques y saca el informe del trimestre en PDF.</p></div>
+        ${ayudaInstalar()}
+        <div class="set-block" style="margin-top:14px">
+          <h3>Vas a configurarla en 3 pasos</h3>
+          <ol class="pasos"><li>Curso y centro</li><li>Tu horario de apoyos</li><li>Calendario del curso</li></ol>
+        </div>
+        <div class="notice info">🔒 <b>Protección de datos.</b> Todo se guarda solo en este móvil: nadie más lo ve y la app no envía nada. Escribe a los alumnos <b>solo con iniciales</b> y sigue las normas de tu centro.</div>
+        <div class="btn-row"><button class="btn big ${inst ? 'primary' : ''}" data-action="empezarConfig">${inst ? 'Empezar' : 'Continuar sin instalar'}</button>
+        <button class="btn full" data-action="restore">Ya la usaba: restaurar una copia</button></div>`;
+      return;
+    }
+    const titulos = ['', 'Curso y centro', 'Tu horario de apoyos', 'Calendario del curso'];
+    let h = `<p class="paso">${state.anterior ? 'Curso nuevo · ' : ''}Paso ${p} de 3</p><div class="barra"><i style="width:${Math.round(p * 100 / 3)}%"></i></div><h1>${titulos[p]}</h1>`;
+    if (p === 1) {
+      h += `<div class="set-block">
+        <label class="f" style="margin-top:0" for="c-curso">Curso escolar</label>
+        <select id="c-curso" data-bind="curso">${cursosDisponibles().map(c => `<option ${c === state.curso ? 'selected' : ''}>${c}</option>`).join('')}</select>
+        <label class="f" for="c-centro">Centro (opcional)</label>
+        <input type="text" id="c-centro" value="${esc(state.centro)}" data-bind="centro" placeholder="P. ej.: CEIP…">
+        <label class="f" for="c-maestra">Tu nombre (opcional)</label>
+        <input type="text" id="c-maestra" value="${esc(state.maestra)}" data-bind="maestra">
+        <p class="hint">El centro y tu nombre solo se usan en la cabecera del informe.</p></div>`;
+    } else if (p === 2) {
+      const lista = state.schedule.slice().sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
+      const anterior = state.archivo.find(c => c.curso === state.anterior);
+      const copiar = anterior && anterior.schedule.length && !lista.length
+        ? `<button class="btn full" data-action="copiarHorario">Copiar el horario del ${esc(state.anterior)} y cambiarlo</button>` : '';
+      h += lista.length
+        ? `<p>Estos son tus apoyos. Toca uno para cambiarlo o quitarlo.</p>${listaSesiones(lista)}
+          <h2>Añadir más</h2>${opcionesHorario()}`
+        : `<p>¿Cómo quieres poner tu horario?</p>${opcionesHorario()}${copiar ? `<div class="btn-row">${copiar}</div>` : ''}`;
+    } else {
+      const hayOficial = CALENDARIO.curso === state.curso;
+      if (hayOficial) {
+        h += state.calendario === CALENDARIO.id
+          ? '<div class="notice info" style="margin:0 0 14px">✓ Calendario de Granada cargado. Revisa las fechas y añade las fiestas locales.</div>'
+          : `<div class="set-block" style="margin-bottom:14px"><b>¿Trabajas en la provincia de Granada?</b>
+            <p class="hint">Carga los trimestres y festivos oficiales de Primaria. Si trabajas en otro sitio, escribe las fechas tú.</p>
+            <div class="btn-row"><button class="btn full primary" data-action="cargarCalendario">Cargar el calendario de Granada</button></div></div>`;
+      }
+      h += `<h2>Trimestres</h2><div class="set-block">${trimestresHTML()}
+          <p class="hint">Míralas en el calendario escolar de tu provincia. Hacen falta para el informe de cada trimestre; puedes dejarlas para después.</p></div>
+        <h2>¿Desde cuándo cuentas los apoyos?</h2><div class="set-block">
+          <div class="two"><div><label>Contar desde</label><input type="date" value="${state.startDate}" data-bind="startDate"></div>
+          <div><label>Último día de clase</label><input type="date" value="${state.endDate}" data-bind="endDate"></div></div>
+          <p class="hint">Antes de la primera fecha no aparecerá nada pendiente. Si quieres anotar también apoyos ya dados, pon una fecha anterior.</p></div>
+        <h2>Festivos y vacaciones</h2>${listaRangos('noClass')}
+        <div class="btn-row"><button class="btn full" data-action="addRango" data-list="noClass">＋ Añadir día o vacaciones</button></div>
+        <p class="hint">También puedes añadirlos más adelante en Ajustes.</p>`;
+    }
+    h += `<p class="err" id="err-config" hidden></p>
+      <div class="btn-row" style="margin-top:22px"><button class="btn big primary" data-action="pasoSiguiente">${p === 3 ? '✓ Terminar' : 'Siguiente'}</button>
+      ${p > 1 || !state.anterior ? '<button class="btn full" data-action="pasoAtras">‹ Atrás</button>' : ''}
+      ${state.anterior ? `<button class="link" data-action="cancelarNuevoCurso">Cancelar y volver al curso ${esc(state.anterior)}</button>` : ''}</div>`;
+    $app.innerHTML = h;
+  }
+
+  function errorConfig(msg) {
+    const e = document.getElementById('err-config');
+    e.textContent = msg; e.hidden = false;
+    e.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+
+  function pasoSiguiente() {
+    if (state.paso === 2 && !state.schedule.length &&
+      !confirm('No has añadido ningún apoyo. ¿Seguir de todos modos?\n\nPodrás añadirlos después en Ajustes.')) return;
+    if (state.paso < 3) { irAPaso(state.paso + 1); return; }
+    if (!state.startDate || !state.endDate) return errorConfig('Escribe desde qué día cuentas los apoyos y el último día de clase.');
+    if (state.endDate < state.startDate) return errorConfig('El último día de clase debe ser posterior al día desde el que cuentas.');
+    let previo = '';
+    for (const t of state.trimesters) {
+      if (!t.from !== !t.to) return errorConfig(`Al ${t.name} le falta una de las dos fechas.`);
+      if (!t.from) continue;
+      if (t.to < t.from || t.from <= previo) return errorConfig(`Revisa las fechas del ${t.name}: no están en orden.`);
+      previo = t.to;
+    }
+    state.setup = true; state.paso = 0;
+    delete state.anterior;
+    if (save()) { irAlInicio(); toast('✓ ¡Todo listo!'); }
+  }
+
+  // Los campos se guardan al cambiar. No se vuelve a dibujar la pantalla, para no cerrar el selector de fecha
+  function cambioEnConfig(b, el) {
+    if (b === 'curso') {
+      state.curso = el.value;
+      Object.assign(state, fechasIniciales(el.value)); // el calendario depende del curso
+    } else if (b.startsWith('tri.')) {
+      const [, i, k] = b.split('.');
+      state.trimesters[Number(i)][k] = el.value;
+      const poner = (campo, v) => { state[campo] = v; const x = $app.querySelector(`[data-bind="${campo}"]`); if (x) x.value = v; };
+      if (b === 'tri.0.from' && el.value && state.startDate < el.value) poner('startDate', el.value);
+      if (b === 'tri.2.to' && el.value) poner('endDate', el.value);
+    } else state[b] = el.value.trim();
+    save();
+  }
+
+  function copiarHorario() {
+    const c = state.archivo.find(x => x.curso === state.anterior);
+    if (!c) return;
+    // Solo el horario vigente al final del curso, sin las fechas de aquel curso
+    state.schedule = c.schedule.filter(s => !s.hasta || s.hasta >= c.endDate)
+      .map(s => ({ id: 's' + uid(), weekday: s.weekday, start: s.start, end: s.end, group: s.group, alumnos: s.alumnos || '', usual: s.usual }));
+    save(); render(); toast('✓ Horario copiado. Toca cada apoyo para cambiarlo.');
+  }
+
+  function cargarCalendario() {
+    state.trimesters = CALENDARIO.trimestres.map(t => Object.assign({}, t));
+    CALENDARIO.noLectivos.forEach(r => {
+      if (!state.noClass.some(x => x.from === r.from && (x.to || '') === r.to)) state.noClass.push(Object.assign({}, r));
+    });
+    const ini = CALENDARIO.trimestres[0].from;
+    if (!state.startDate || state.startDate < ini) state.startDate = ini;
+    state.endDate = CALENDARIO.fin;
+    state.calendario = CALENDARIO.id;
+    save(); render(); window.scrollTo(0, 0);
+  }
+
+  async function compartirApp() {
+    const url = location.origin + location.pathname.replace(/index\.html$/, '');
+    if (navigator.share) {
+      try { await navigator.share({ title: 'Registro de apoyos', text: 'App para registrar tus sesiones de apoyo. Ábrela en el móvil y sigue los pasos para instalarla:', url }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    copiar(url, '✓ Enlace copiado. Pégalo en un mensaje.');
   }
 
   function listaRangos(list) {
@@ -905,6 +1334,8 @@
     $sheetBg.hidden = true;
     $sheet.innerHTML = '';
     document.body.style.overflow = '';
+    if (ui.lectura && ui.lectura.imagen) URL.revokeObjectURL(ui.lectura.imagen);
+    ui.lectura = null;
     ui.draft = null; ui.ctx = null; ui.dirty = false;
     try { localStorage.removeItem(KEY_BORRADOR); } catch (e) {}
   }
@@ -965,6 +1396,7 @@
 
   // Cerrar el formulario con cambios sin guardar: se pregunta
   function cerrarConCambios() {
+    if (ui.lectura && ui.lectura.revisando && !confirm('¿Cerrar sin añadir los apoyos?')) return;
     if (ui.ctx && ui.dirty && confirm('¿Guardar los cambios antes de cerrar?\n\nAceptar: guardar · Cancelar: descartar')) {
       GUARDAR[ui.ctx.tipo]();
       return;
@@ -982,12 +1414,10 @@
   }
 
   function camposHTML(option, draft, modoDia) {
+    if (modoDia && option === 1) return '<p class="hint">Se guardarán el alumnado y los contenidos habituales de cada grupo.</p>';
     return CAMPOS[option].map(c => {
-      if (modoDia && option === 1 && c.k === 'contenidos') {
-        return '<p class="hint">Se guardará lo habitual de cada grupo como contenidos trabajados.</p>';
-      }
       return `<label class="f" for="f-${c.k}">${c.l}</label>
-        <textarea id="f-${c.k}" data-k="${c.k}" rows="2" ${c.ph ? `placeholder="${esc(c.ph)}"` : ''}>${esc(draft[c.k] || '')}</textarea>
+        <textarea id="f-${c.k}" data-k="${c.k}" ${c.priv ? 'data-iniciales' : ''} rows="2" ${c.ph ? `placeholder="${esc(c.ph)}"` : ''}>${esc(draft[c.k] || '')}</textarea>
         ${c.priv ? '<p class="hint">🔒 Usa solo iniciales.</p>' : ''}`;
     }).join('') || '<p class="hint">No hace falta escribir nada más.</p>';
   }
@@ -1006,7 +1436,7 @@
     if (!s) return;
     const rec = state.records[recKey(date, sid)];
     ui.ctx = { tipo: 'registro', date, s, rec };
-    ui.draft = rec ? Object.assign({}, rec) : { option: 1, contenidos: s.usual || '' };
+    ui.draft = rec ? Object.assign({}, rec) : { option: 1, alumnos: s.alumnos || '', contenidos: s.usual || '' };
     abrirSheet(`${sheetHead(esc(s.group), `${cap(fechaMedia(date))} · ${hora(s.start)}–${hora(s.end)}`)}
       <label class="q" for="opt">¿Se ha realizado el apoyo como se esperaba?</label>
       ${selectOpciones(ui.draft.option)}
@@ -1026,7 +1456,7 @@
   function construirRegistro(date, s, option, draft, usual) {
     const r = { date, sid: s.id, group: s.group, start: s.start, end: s.end, option, savedAt: new Date().toISOString() };
     CAMPOS[option].forEach(c => {
-      const v = (c.k === 'contenidos' && usual != null) ? usual : (draft[c.k] || '').trim();
+      const v = (usual && c.k in usual) ? usual[c.k] : (draft[c.k] || '').trim();
       if (v) r[c.k] = v;
     });
     return r;
@@ -1074,7 +1504,10 @@
     let n = 0;
     items.forEach(it => {
       if (it.rec && !(sobre && sobre.checked)) return;
-      const usual = option === 1 ? (it.s.usual || (it.rec && it.rec.contenidos) || '') : null;
+      const usual = option === 1 ? {
+        alumnos: it.s.alumnos || (it.rec && it.rec.option === 1 && it.rec.alumnos) || '',
+        contenidos: it.s.usual || (it.rec && it.rec.contenidos) || ''
+      } : null;
       state.records[recKey(date, it.s.id)] = construirRegistro(date, it.s, option, ui.draft, usual);
       n++;
     });
@@ -1083,21 +1516,27 @@
 
   // ---------- Editar horario ----------
   function abrirSesion(id) {
-    const s = id ? state.schedule.find(x => x.id === id) : { id: '', weekday: 1, start: '09:00', end: '09:45', group: '', usual: '' };
+    const s = id ? state.schedule.find(x => x.id === id) : { id: '', weekday: 1, start: '09:00', end: '09:45', group: '', alumnos: '', usual: '' };
     if (!s) return;
     // Una sesión nueva empieza a contar desde hoy, para no crear pendientes en días ya pasados
-    if (!id && today() > state.startDate) s.desde = today();
+    if (!id && state.setup && today() > state.startDate) s.desde = today();
     ui.ctx = { tipo: 'sesion', id };
     abrirSheet(`${sheetHead(id ? 'Editar sesión' : 'Nueva sesión', '')}
-      <label class="f" for="s-dia">Día</label>
-      <select id="s-dia">${[1, 2, 3, 4, 5].map(d => `<option value="${d}" ${d === s.weekday ? 'selected' : ''}>${cap(DIAS[d])}</option>`).join('')}</select>
+      ${id ? `<label class="f" for="s-dia">Día</label>
+      <select id="s-dia">${[1, 2, 3, 4, 5].map(d => `<option value="${d}" ${d === s.weekday ? 'selected' : ''}>${cap(DIAS[d])}</option>`).join('')}</select>`
+    : `<label class="f">¿Qué días? (puedes marcar varios)</label>
+      <div class="dias">${[1, 2, 3, 4, 5].map(d => `<label><input type="checkbox" id="s-d${d}" aria-label="${cap(DIAS[d])}"><span>${cap(DIAS_C[d])}</span></label>`).join('')}</div>`}
       <div class="two"><div><label class="f" for="s-ini">Empieza</label><input type="time" id="s-ini" value="${s.start}"></div>
       <div><label class="f" for="s-fin">Termina</label><input type="time" id="s-fin" value="${s.end}"></div></div>
       <label class="f" for="s-grupo">Grupo</label>
       <input type="text" id="s-grupo" list="dl-grupos" value="${esc(s.group)}" placeholder="P. ej.: 3º EP">
       <datalist id="dl-grupos">${grupos().map(g => `<option value="${esc(g)}">`).join('')}</datalist>
-      <label class="f" for="s-usual">Lo que trabajo habitualmente</label>
-      <textarea id="s-usual" rows="2">${esc(s.usual)}</textarea>
+      <label class="f" for="s-alumnos">Alumnado que atiendo normalmente (opcional)</label>
+      <textarea id="s-alumnos" rows="2" data-iniciales placeholder="Iniciales, p. ej.: M. G., A. R.">${esc(s.alumnos || '')}</textarea>
+      <p class="hint">🔒 Solo iniciales, por protección de datos.</p>
+      <label class="f" for="s-usual">Lo que se trabaja en la sesión (opcional)</label>
+      <textarea id="s-usual" rows="2" placeholder="P. ej.: Lectura individual">${esc(s.usual)}</textarea>
+      <p class="hint">El alumnado y lo que se trabaja saldrán ya escritos al registrar cada apoyo. Podrás cambiarlos ese día.</p>
       <details ${s.desde || s.hasta ? 'open' : ''}><summary>Solo durante unas fechas (opcional)</summary>
         <p class="hint">Útil si el horario cambia en otro trimestre. Déjalo vacío si la sesión es para todo el curso.</p>
         <div class="two"><div><label class="f" for="s-desde">Desde</label><input type="date" id="s-desde" value="${s.desde || ''}"></div>
@@ -1110,24 +1549,28 @@
 
   function guardarSesion() {
     const v = id => document.getElementById(id).value.trim();
+    const id = ui.ctx.id;
+    const dias = id ? [Number(v('s-dia'))] : [1, 2, 3, 4, 5].filter(d => document.getElementById('s-d' + d).checked);
     const data = {
-      weekday: Number(v('s-dia')), start: v('s-ini'), end: v('s-fin'), group: v('s-grupo'), usual: v('s-usual'),
+      start: v('s-ini'), end: v('s-fin'), group: v('s-grupo'), alumnos: v('s-alumnos'), usual: v('s-usual'),
       desde: v('s-desde') || undefined, hasta: v('s-hasta') || undefined
     };
+    if (!dias.length) return mostrarError('Marca al menos un día.');
     if (!data.group) return mostrarError('Escribe el grupo.');
     if (!data.start || !data.end || data.end <= data.start) return mostrarError('Revisa las horas: la de fin debe ser posterior a la de inicio.');
     if (data.desde && data.hasta && data.hasta < data.desde) return mostrarError('La fecha «Hasta» debe ser posterior a «Desde».');
-    const id = ui.ctx.id;
     if (id) {
       const s = state.schedule.find(x => x.id === id);
-      Object.assign(s, data);
+      Object.assign(s, data, { weekday: dias[0] });
       if (!data.desde) delete s.desde;
       if (!data.hasta) delete s.hasta;
     } else {
-      const s = Object.assign({ id: 's' + uid() }, data);
-      if (!data.desde) delete s.desde;
-      if (!data.hasta) delete s.hasta;
-      state.schedule.push(s);
+      dias.forEach(weekday => {
+        const s = Object.assign({ id: 's' + uid(), weekday }, data);
+        if (!data.desde) delete s.desde;
+        if (!data.hasta) delete s.hasta;
+        state.schedule.push(s);
+      });
     }
     if (save()) { cerrarSheet(); toast('✓ Horario guardado'); render(); }
   }
@@ -1137,8 +1580,8 @@
     const s = state.schedule.find(x => x.id === id);
     const t = today();
     const ayer = addDays(t, -1);
-    const tienePasado = state.startDate <= ayer && (!s.desde || s.desde <= ayer);
-    if (!confirm(`¿Quitar la sesión de ${s.group} (${DIAS[s.weekday]} ${hora(s.start)}) del horario?\n\nLos registros ya guardados se conservan.`)) return;
+    const tienePasado = state.setup && state.startDate <= ayer && (!s.desde || s.desde <= ayer);
+    if (!confirm(`¿Quitar la sesión de ${s.group} (${DIAS[s.weekday]} ${hora(s.start)}) del horario?` + (state.setup ? '\n\nLos registros ya guardados se conservan.' : ''))) return;
     if (tienePasado) s.hasta = ayer; // se conserva para los días ya pasados
     else state.schedule = state.schedule.filter(x => x.id !== id);
     if (save()) { cerrarSheet(); toast('Sesión quitada del horario'); render(); }
@@ -1149,7 +1592,7 @@
     ui.ctx = { tipo: 'rango', list };
     const titulo = list === 'noClass' ? 'Día sin clase' : 'Día sin apoyos';
     abrirSheet(`${sheetHead(titulo, list === 'noClass' ? 'Festivo o vacaciones' : 'Hay clase, pero no apoyos')}
-      <label class="f" for="r-desde">Fecha (o primer día)</label><input type="date" id="r-desde" value="${today()}">
+      <label class="f" for="r-desde">Fecha (o primer día)</label><input type="date" id="r-desde" value="${state.setup ? today() : ''}">
       <label class="f" for="r-hasta">Último día (solo si es un intervalo)</label><input type="date" id="r-hasta">
       <label class="f" for="r-motivo">Motivo (opcional)</label>
       <input type="text" id="r-motivo" placeholder="${list === 'noClass' ? 'P. ej.: Semana Santa' : 'P. ej.: Final de trimestre'}">
@@ -1224,11 +1667,10 @@
         const obj = JSON.parse(reader.result);
         const data = obj && obj.data ? obj.data : obj;
         if (!data || !Array.isArray(data.schedule) || typeof data.records !== 'object') throw new Error('formato');
-        const n = Object.keys(data.records).length;
+        const n = [data].concat(data.archivo || []).reduce((t, c) => t + Object.keys(c.records || {}).length, 0);
         if (!confirm(`Esta copia tiene ${n} registro${n === 1 ? '' : 's'}.\n\nSe sustituirán TODOS los datos actuales de la app. ¿Continuar?`)) return;
         state = normalize(data);
-        aplicarCalendario(state);
-        save(); ui.res.tri = null; render();
+        save(); irAlInicio();
         toast('✓ Copia restaurada');
       } catch (e) {
         alert('Este archivo no es una copia de seguridad válida de la app.');
@@ -1237,7 +1679,7 @@
     reader.readAsText(file);
   }
 
-  async function copiar(texto) {
+  async function copiar(texto, aviso) {
     try { await navigator.clipboard.writeText(texto); }
     catch (e) {
       const ta = document.createElement('textarea');
@@ -1245,7 +1687,7 @@
       document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, texto.length);
       document.execCommand('copy'); ta.remove();
     }
-    toast('✓ Texto copiado. Pégalo en la hoja de seguimiento.');
+    toast(aviso || '✓ Texto copiado. Pégalo en la hoja de seguimiento.');
   }
 
   // ---------- Avisos breves ----------
@@ -1273,7 +1715,10 @@
     },
     todoDia: el => abrirTodoDia(el.dataset.date),
     guardarDia,
-    editSesion: el => abrirSesion(el.dataset.id),
+    editSesion: el => { if (!$sheetBg.hidden) cerrarSheet(); abrirSesion(el.dataset.id); },
+    leerFoto: () => pedirArchivo('image/*'),
+    leerArchivo: () => pedirArchivo('.pdf,.docx,.xlsx,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv'),
+    guardarLectura,
     guardarSesion,
     quitarSesion,
     addRango: el => abrirRango(el.dataset.list),
@@ -1292,7 +1737,7 @@
       const gs = el.dataset.idx === 'all' ? ui._resGrupos : [ui._resGrupos[Number(el.dataset.idx)]];
       copiar(gs.map(g => textoResumen(g, ui._resRango, resumenGrupo(g, ui._resRango))).join('\n\n──────────\n\n'));
     },
-    informe: () => { ui.tab = 'informe'; render(); window.scrollTo(0, 0); },
+    informe: abrirInforme,
     volverResumen: () => { ui.tab = 'resumen'; render(); window.scrollTo(0, 0); },
     imprimir: () => window.print(),
     pdf: async () => {
@@ -1303,8 +1748,18 @@
     borrarTodo: () => {
       if (!confirm('¿Borrar TODOS los datos de la app (registros, horario y ajustes)?')) return;
       if (!confirm('¿Seguro? Esto no se puede deshacer. Haz antes una copia de seguridad si la necesitas.')) return;
-      state = defaultState(); save(); ui.res.tri = null; render(); toast('Datos borrados');
-    }
+      state = defaultState(); save(); irAlInicio(); toast('Datos borrados');
+    },
+    empezarConfig: () => irAPaso(1),
+    pasoAtras: () => irAPaso(state.paso - 1),
+    pasoSiguiente,
+    copiarHorario,
+    cargarCalendario,
+    nuevoCurso,
+    cancelarNuevoCurso,
+    verCurso: el => verCurso(el.dataset.curso),
+    compartirApp,
+    instalar: async () => { if (ui.instalar) { ui.instalar.prompt(); await ui.instalar.userChoice; ui.instalar = null; render(); } }
   };
 
   document.addEventListener('click', e => {
@@ -1316,21 +1771,37 @@
   $sheetBg.addEventListener('click', e => { if (e.target === $sheetBg) cerrarConCambios(); });
 
   // Cualquier cosa que se escribe en un formulario cuenta como cambio y se guarda como borrador
-  $sheet.addEventListener('input', () => { ui.dirty = true; guardarBorrador(); });
+  $sheet.addEventListener('input', e => { ui.dirty = true; guardarBorrador(); avisoIniciales(e.target); });
+
+  // Si parece un nombre completo, se recuerda que solo se usan iniciales (no impide guardar)
+  function avisoIniciales(el) {
+    if (!el.matches('[data-iniciales]')) return;
+    const sig = el.nextElementSibling, hay = sig && sig.classList.contains('aviso-iniciales');
+    const nombre = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{4,}/.test(el.value);
+    if (nombre && !hay) el.insertAdjacentHTML('afterend', '<p class="aviso-iniciales">⚠️ Parece un nombre. Escribe solo las iniciales.</p>');
+    else if (!nombre && hay) sig.remove();
+  }
   $sheet.addEventListener('change', () => { ui.dirty = true; setTimeout(guardarBorrador, 0); });
 
   document.addEventListener('change', e => {
     const el = e.target;
     if (el.id === 'opt' && ui.draft) {
       leerCampos();
-      ui.draft.option = Number(el.value);
+      const habitual = (ui.ctx && ui.ctx.s && ui.ctx.s.alumnos) || '', nueva = Number(el.value);
+      // El alumnado habitual solo se propone en «como siempre»; con «otros alumnos» se escribe quiénes son
+      if (nueva === 2 && ui.draft.alumnos === habitual) ui.draft.alumnos = '';
+      else if (nueva === 1 && ui.draft.option !== 1) ui.draft.alumnos = habitual;
+      ui.draft.option = nueva;
       document.getElementById('campos').innerHTML = camposHTML(ui.draft.option, ui.draft, ui.ctx && ui.ctx.tipo === 'dia');
       const err = document.getElementById('err'); if (err) err.hidden = true;
       return;
     }
+    if (el.dataset.leida) { document.getElementById('lc-' + el.dataset.leida).hidden = !el.checked; return; }
     if (el.id === 'file-restore') { if (el.files[0]) restaurar(el.files[0]); el.value = ''; return; }
     const b = el.dataset.bind;
     if (!b) return;
+    if (!state.setup) { cambioEnConfig(b, el); return; }
+    if (b.startsWith('inf.')) { cambiarPeriodo(b.slice(4), el.value); return; }
     if (b === 'hist.group') ui.hist.group = el.value;
     else if (b === 'hist.tri') ui.hist.tri = el.value;
     else if (b === 'res.tri') ui.res.tri = el.value;
@@ -1358,6 +1829,9 @@
     if (ui.autoGuardado) { ui.autoGuardado = false; toast('✓ Se guardó automáticamente al salir'); }
   });
   window.addEventListener('pagehide', autoGuardar);
+
+  // En Android, el navegador permite ofrecer un botón de instalar
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); ui.instalar = e; if (!state.setup && state.paso === 0) render(); });
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

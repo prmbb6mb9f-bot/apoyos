@@ -74,7 +74,7 @@ button { cursor: pointer; }
   border-radius: var(--radius); padding: 12px 14px; margin-top: 12px;
   background: var(--warn-soft); border: 1px solid #f1c79b; font-size: .98rem;
 }
-.notice button { margin-top: 8px; }
+.notice button { margin-top: 8px; display: flex; }
 .notice.info { background: var(--primary-soft); border-color: #bfe0d5; }
 
 .privacy { color: var(--muted); font-size: .9rem; text-align: center; margin: 28px 8px 0; }
@@ -115,6 +115,7 @@ button { cursor: pointer; }
   min-height: 48px; padding: 10px 18px; border-radius: 14px;
   border: 1px solid var(--line); background: var(--card); font-weight: 600;
 }
+.btn:disabled { opacity: .45; }
 .btn.full { width: 100%; }
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.primary:active { background: var(--primary-dark); }
@@ -140,6 +141,8 @@ select {
 }
 textarea { min-height: 84px; resize: vertical; }
 input:focus, select:focus, textarea:focus { outline: 3px solid #bfe0d5; border-color: var(--primary); }
+
+.aviso-iniciales { color: #a15b14; font-weight: 600; font-size: .92rem; margin: 6px 2px 0; }
 
 .check { display: flex; gap: 10px; align-items: center; margin-top: 14px; font-size: 1rem; }
 .check input { width: 24px; height: 24px; }
@@ -185,6 +188,41 @@ input[type="date"], input[type="time"] { min-width: 0; display: block; }
 .tri { margin-bottom: 12px; }
 .tri:last-child { margin-bottom: 0; }
 
+/* ---------- Configuración inicial ---------- */
+body.config .tabbar { display: none; }
+body.config main { padding-bottom: calc(32px + var(--safe-b)); }
+.paso { color: var(--primary-dark); font-weight: 700; font-size: .9rem; margin: 4px 0 0; }
+.barra { height: 8px; border-radius: 99px; background: var(--line); margin: 6px 0 14px; overflow: hidden; }
+.barra i { display: block; height: 100%; background: var(--primary); }
+.bienvenida { text-align: center; }
+.bienvenida img { width: 96px; height: 96px; border-radius: 22px; margin-top: 12px; }
+.pasos { margin: 8px 0 0; padding-left: 22px; }
+.pasos li { margin: 6px 0; }
+.dias { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.dias label { position: relative; }
+.dias input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; }
+.dias span { display: grid; place-items: center; min-height: 52px; border: 1px solid #cfcabd; border-radius: 12px; background: #fff; font-weight: 600; }
+.dias input:checked + span { background: var(--primary); border-color: var(--primary); color: #fff; }
+.dias input:focus-visible + span { outline: 3px solid #bfe0d5; }
+
+/* ---------- Leer el horario ---------- */
+.opciones { display: grid; gap: 10px; }
+.opcion { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; padding: 14px 16px; min-height: 76px;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+.opcion:active { background: var(--primary-soft); }
+.opcion .oi { font-size: 1.8rem; }
+.opcion b { display: block; }
+.opcion small { color: var(--muted); font-size: .9rem; }
+.leyendo { text-align: center; padding: 30px 0; }
+.giro { width: 54px; height: 54px; margin: 0 auto 16px; border-radius: 50%; border: 6px solid var(--line); border-top-color: var(--primary); animation: giro 1s linear infinite; }
+@keyframes giro { to { transform: rotate(360deg); } }
+.leida { padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.leida:last-child { border-bottom: 0; }
+.leida .check { margin: 0; }
+.leida .check input { flex: none; }
+.leida .two { margin-top: 10px; }
+.foto-horario { width: 100%; border-radius: 12px; margin-top: 8px; }
+
 /* ---------- Barra inferior ---------- */
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
@@ -204,6 +242,8 @@ input[type="date"], input[type="time"] { min-width: 0; display: block; }
   background: var(--danger); color: #fff; border-radius: 999px; font-size: .75rem; font-weight: 700;
   min-width: 22px; height: 22px; padding: 0 6px; display: grid; place-items: center;
 }
+
+.badge[hidden] { display: none; }
 
 /* ---------- Hoja inferior (formularios) ---------- */
 #sheet-bg {
@@ -229,7 +269,7 @@ input[type="date"], input[type="time"] { min-width: 0; display: block; }
   position: fixed; left: 50%; transform: translateX(-50%); z-index: 30;
   bottom: calc(84px + var(--safe-b));
   background: #2d3436; color: #fff; padding: 12px 20px; border-radius: 999px;
-  font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.2); max-width: 90vw; text-align: center;
+  font-weight: 600; box-shadow: 0 4px 14px rgba(0,0,0,.2); width: max-content; max-width: 90vw; text-align: center;
 }
 #toast[hidden] { display: none; }
 
